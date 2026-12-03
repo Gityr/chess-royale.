@@ -1,0 +1,217 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chess Royale</title>
+
+<style>
+body {
+  background: #20252e;
+  color: white;
+  text-align: center;
+  font-family: Arial;
+  margin: 10px;
+}
+
+button {
+  padding: 12px;
+  margin: 5px;
+  border: none;
+  border-radius: 8px;
+  background: #e5a52b;
+  font-weight: bold;
+}
+
+input {
+  padding: 12px;
+  width: 120px;
+  border-radius: 8px;
+}
+
+#board {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  max-width: 420px;
+  margin: 20px auto;
+  border: 3px solid #333;
+}
+
+.cell {
+  aspect-ratio: 1;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  font-size: clamp(20px, 7vw, 36px);
+}
+
+.light { background: #eee0c5; }
+.dark { background: #769656; }
+.selected { outline: 4px solid yellow; }
+</style>
+</head>
+
+<body>
+
+<h1>♟ CHESS ROYALE</h1>
+
+<h3>Онлайн-шахматы</h3>
+
+<button onclick="createRoom()">
+Создать комнату
+</button>
+
+<br><br>
+
+<input id="room" placeholder="Код комнаты">
+
+<button onclick="joinRoom()">
+Войти
+</button>
+
+<h3 id="info">Ожидание игроков...</h3>
+
+<div id="board"></div>
+
+<script src="/socket.io/socket.io.js"></script>
+
+<script>
+const socket = io();
+
+let room = "";
+let selected = null;
+let board = [];
+
+const pieces = {
+ r:"♜", n:"♞", b:"♝",
+ q:"♛", k:"♚", p:"♟",
+ R:"♖", N:"♘", B:"♗",
+ Q:"♕", K:"♔", P:"♙"
+};
+
+function createRoom() {
+ socket.emit("createRoom");
+}
+
+socket.on("roomCreated", code => {
+ room = code;
+
+ document.getElementById("info").innerText =
+ "Твой код комнаты: " + code +
+ ". Отправь его другу!";
+});
+
+function joinRoom() {
+ room = document.getElementById("room")
+   .value.trim().toUpperCase();
+
+ if (!room) {
+  alert("Введи код комнаты!");
+  return;
+ }
+
+ socket.emit("joinRoom", room);
+}
+
+socket.on("gameStart", () => {
+ document.getElementById("info").innerText =
+ "Игра началась!";
+});
+
+socket.on("update", fen => {
+ const rows = fen.split(" ")[0].split("/");
+
+ board = rows.map(row => {
+  let result = [];
+
+  for (const c of row) {
+   if (/[1-8]/.test(c)) {
+    for (let i = 0; i < Number(c); i++) {
+     result.push("");
+    }
+   } else {
+    result.push(c);
+   }
+  }
+
+  return result;
+ });
+
+ draw();
+});
+
+function draw() {
+ const el = document.getElementById("board");
+ el.innerHTML = "";
+
+ for (let r = 0; r < 8; r++) {
+  for (let c = 0; c < 8; c++) {
+   const cell = document.createElement("div");
+
+   cell.className =
+    "cell " + ((r+c)%2 ? "dark" : "light");
+
+   if (selected &&
+       selected[0] === r &&
+       selected[1] === c) {
+    cell.classList.add("selected");
+   }
+
+   cell.textContent = pieces[board[r]?.[c]] || "";
+
+   cell.onclick = () => clickCell(r,c);
+
+   el.appendChild(cell);
+  }
+ }
+}
+
+function clickCell(r,c) {
+ if (!room || !board.length) return;
+
+ if (!selected) {
+  if (board[r][c]) {
+   selected = [r,c];
+   draw();
+  }
+ } else {
+  const from =
+   String.fromCharCode(97 + selected[1]) +
+   (8 - selected[0]);
+
+  const to =
+   String.fromCharCode(97 + c) + (8 - r);
+
+  socket.emit("move", {
+   room: room,
+   from: from,
+   to: to
+  });
+
+  selected = null;
+  draw();
+ }
+}
+
+socket.on("status", s => {
+ if (s.over) {
+  document.getElementById("info").innerText =
+   s.winner
+    ? "МАТ! Победили: " + s.winner
+    : "Партия окончена";
+ }
+});
+
+socket.on("errorMessage", msg => {
+ document.getElementById("info").innerText = msg;
+});
+
+socket.on("opponentLeft", () => {
+ document.getElementById("info").innerText =
+  "Соперник отключился";
+});
+</script>
+
+</body>
+</html>
